@@ -21,7 +21,7 @@ class TestProfitAnalyzerBasics(unittest.TestCase):
     
     def setUp(self):
         """测试前准备"""
-        self.analyzer = ProfitAnalyzer()
+        self.analyzer = ProfitAnalyzer(auto_configure_font=False)
         
         self.simple_data_year1 = {
             'revenue': 100.0,
@@ -131,7 +131,7 @@ class TestProfitAnalyzerCalculations(unittest.TestCase):
             'net_profit': 250.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         results = analyzer.analyze()
         
@@ -164,7 +164,7 @@ class TestProfitAnalyzerCalculations(unittest.TestCase):
             'net_profit': 250.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         results = analyzer.analyze()
         
@@ -199,7 +199,7 @@ class TestProfitAnalyzerCalculations(unittest.TestCase):
             'net_profit': 170.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         results = analyzer.analyze()
         
@@ -241,7 +241,7 @@ class TestNegativeNetMarginScenario(unittest.TestCase):
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             
-            analyzer = ProfitAnalyzer()
+            analyzer = ProfitAnalyzer(auto_configure_font=False)
             analyzer.load_data(year1_data, year2_data)
             results = analyzer.analyze()
             
@@ -277,7 +277,7 @@ class TestNegativeNetMarginScenario(unittest.TestCase):
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             
-            analyzer = ProfitAnalyzer()
+            analyzer = ProfitAnalyzer(auto_configure_font=False)
             analyzer.load_data(year1_data, year2_data)
             results = analyzer.analyze()
             
@@ -313,7 +313,7 @@ class TestNegativeNetMarginScenario(unittest.TestCase):
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             
-            analyzer = ProfitAnalyzer()
+            analyzer = ProfitAnalyzer(auto_configure_font=False)
             analyzer.load_data(year1_data, year2_data)
             results = analyzer.analyze()
             
@@ -346,7 +346,7 @@ class TestNegativeNetMarginScenario(unittest.TestCase):
             'net_profit': 120.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         results = analyzer.analyze()
         
@@ -364,7 +364,7 @@ class TestProfitAnalyzerScenario(unittest.TestCase):
         """测试生成的场景数据的分析结果"""
         year1_data, year2_data = generate_scenario_data()
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         results = analyzer.analyze()
         
@@ -419,20 +419,26 @@ class TestProfitAnalyzerWaterfall(unittest.TestCase):
             'net_profit': 230.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         
-        labels, values, colors = analyzer.get_waterfall_data()
+        waterfall_data = analyzer.get_waterfall_data()
+        
+        labels = waterfall_data['labels']
+        heights = waterfall_data['heights']
+        colors = waterfall_data['colors']
+        cumulative_values = waterfall_data['cumulative_values']
         
         self.assertEqual(len(labels), 6)
-        self.assertEqual(len(values), 6)
+        self.assertEqual(len(heights), 6)
         self.assertEqual(len(colors), 6)
+        self.assertEqual(len(cumulative_values), 6)
         
         self.assertEqual(labels[0], '去年净利率')
         self.assertEqual(labels[-1], '今年净利率')
         
-        self.assertEqual(values[0], 0.2)
-        self.assertEqual(values[-1], 0.23)
+        self.assertEqual(heights[0], 0.2)
+        self.assertEqual(heights[-1], 0.23)
         
         expected_impacts = [
             ('成本率变化', 0.05),
@@ -443,12 +449,12 @@ class TestProfitAnalyzerWaterfall(unittest.TestCase):
         
         for i, (label, expected_value) in enumerate(expected_impacts, 1):
             self.assertEqual(labels[i], label)
-            self.assertAlmostEqual(values[i], expected_value, places=4)
+            self.assertAlmostEqual(heights[i], expected_value, places=4)
         
-        self.assertEqual(colors[0], '#4A90D9')
-        self.assertEqual(colors[-1], '#4A90D9')
-        self.assertEqual(colors[1], '#5CB85C')
-        self.assertEqual(colors[2], '#F0AD4E')
+        self.assertEqual(colors[0], '#1f77b4')
+        self.assertEqual(colors[-1], '#1f77b4')
+        self.assertEqual(colors[1], '#2ca02c')
+        self.assertEqual(colors[2], '#ff7f0e')
 
 
 class TestProfitAnalyzerReport(unittest.TestCase):
@@ -474,7 +480,7 @@ class TestProfitAnalyzerReport(unittest.TestCase):
             'net_profit': 230.0
         }
         
-        analyzer = ProfitAnalyzer()
+        analyzer = ProfitAnalyzer(auto_configure_font=False)
         analyzer.load_data(year1_data, year2_data)
         
         report = analyzer.generate_summary_report()

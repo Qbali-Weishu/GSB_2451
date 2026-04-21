@@ -6,62 +6,45 @@
 import platform
 import os
 import warnings
-from typing import Dict, Optional
+import sys
+from typing import Dict, Optional, List, Tuple
 
 
-def configure_chinese_font():
+def configure_chinese_font() -> bool:
     """
     配置matplotlib中文字体支持
     
-    根据不同操作系统自动选择合适的中文字体：
-    - macOS: 华文细黑 / 黑体-简 / Arial Unicode MS
-    - Windows: 微软雅黑 / 宋体
-    - Linux: 文泉驿微米黑 / Noto Sans CJK SC
+    只检查 Noto Sans CJK SC 字体，如果找不到就报错退出。
+    
+    返回:
+        True: 配置成功
+        False: 配置失败（但不会抛出异常）
+    
+    异常:
+        SystemExit: 如果找不到字体，会直接退出程序
     """
     import matplotlib.pyplot as plt
     from matplotlib import rcParams
+    from matplotlib.font_manager import findfont, FontProperties
     
-    system_name = platform.system()
-    
-    font_candidates = {
-        'Darwin': [
-            'Heiti TC',
-            'Heiti SC',
-            'Arial Unicode MS',
-            'STHeiti',
-            'STSong',
-            'PingFang SC',
-            'PingFang TC'
-        ],
-        'Windows': [
-            'Microsoft YaHei',
-            'SimHei',
-            'SimSun',
-            'KaiTi',
-            'FangSong'
-        ],
-        'Linux': [
-            'WenQuanYi Micro Hei',
-            'WenQuanYi Zen Hei',
-            'Noto Sans CJK SC',
-            'Noto Sans CJK TC',
-            'AR PL UKai CN',
-            'AR PL UMing CN'
-        ]
-    }
+    noto_fonts = [
+        'Noto Sans CJK SC',
+        'Noto Sans SC',
+        'Noto Sans CJK TC',
+        'Noto Sans TC',
+    ]
     
     selected_font = None
     
-    if system_name in font_candidates:
-        for font_name in font_candidates[system_name]:
-            try:
-                from matplotlib.font_manager import findfont, FontProperties
-                font_path = findfont(FontProperties(family=[font_name]))
-                if 'DejaVu' not in font_path:
-                    selected_font = font_name
-                    break
-            except Exception:
-                continue
+    for font_name in noto_fonts:
+        try:
+            font_path = findfont(FontProperties(family=[font_name]))
+            if 'DejaVu' not in font_path:
+                selected_font = font_name
+                print(f"✓ 找到中文字体: {font_name}")
+                break
+        except Exception:
+            continue
     
     if selected_font:
         rcParams['font.family'] = 'sans-serif'
@@ -70,15 +53,25 @@ def configure_chinese_font():
         rcParams['font.size'] = 11
         return True
     else:
-        rcParams['axes.unicode_minus'] = False
-        warnings.warn(
-            "未找到合适的中文字体，图表中的中文可能显示为方框。\n"
-            "建议安装以下字体之一：\n"
-            "  - macOS: 华文细黑、黑体-简、PingFang SC\n"
-            "  - Windows: 微软雅黑、黑体\n"
-            "  - Linux: 文泉驿微米黑、Noto Sans CJK SC"
-        )
-        return False
+        print("\n" + "=" * 60)
+        print("错误：未找到中文字体！")
+        print("=" * 60)
+        print("\n请安装 Noto Sans CJK SC 字体：")
+        print("")
+        print("macOS:")
+        print("  brew install --cask font-noto-sans-cjk-sc")
+        print("  或从 Google Fonts 下载安装 Noto Sans SC")
+        print("")
+        print("Ubuntu/Debian:")
+        print("  sudo apt install fonts-noto-cjk")
+        print("")
+        print("CentOS/RHEL:")
+        print("  sudo yum install google-noto-sans-cjk-fonts")
+        print("")
+        print("Windows:")
+        print("  从 Google Fonts 下载 Noto Sans SC 并安装")
+        print("=" * 60 + "\n")
+        sys.exit(1)
 
 
 def validate_profit_data(data: Dict[str, float], year_name: str = "数据") -> Optional[str]:
@@ -116,34 +109,7 @@ def validate_profit_data(data: Dict[str, float], year_name: str = "数据") -> O
     if data['finance_expense'] < 0:
         return f"{year_name}财务费用不能为负数（当前值: {data['finance_expense']}）"
     
-    calculated_net_profit = (
-        data['revenue'] - data['cost'] - data['sales_expense'] 
-        - data['admin_expense'] - data['finance_expense']
-    )
-    
-    if abs(calculated_net_profit - data['net_profit']) > 1e-6:
-        warnings.warn(
-            f"{year_name}净利润数据可能不一致。\n"
-            f"  提供值: {data['net_profit']}\n"
-            f"  计算值: {calculated_net_profit}\n"
-            f"  差值: {abs(calculated_net_profit - data['net_profit'])}"
-        )
-    
     return None
-
-
-def format_currency(value: float, decimals: int = 2) -> str:
-    """
-    格式化货币值
-    
-    参数:
-        value: 数值
-        decimals: 小数位数
-        
-    返回:
-        格式化后的字符串（如：1,234,567.89）
-    """
-    return f"{value:,.{decimals}f}"
 
 
 def format_percentage(value: float, decimals: int = 2, include_sign: bool = True) -> str:
@@ -188,9 +154,9 @@ def check_negative_net_margin(year1_data: Dict[str, float],
     }
     
     if year1_margin < 0:
-        result['warnings'].append(f"去年净利率为负数: {year1_margin * 100:.2f}%")
+        result['warnings'].append(f"⚠️ 去年净利率为负数: {year1_margin * 100:.2f}%")
     
     if year2_margin < 0:
-        result['warnings'].append(f"今年净利率为负数: {year2_margin * 100:.2f}%")
+        result['warnings'].append(f"⚠️ 今年净利率为负数: {year2_margin * 100:.2f}%")
     
     return result

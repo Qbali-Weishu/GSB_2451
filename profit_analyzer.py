@@ -24,12 +24,9 @@ class ProfitAnalyzer:
     """
     
     COLORS = {
-        'start_end': '#4A90D9',
-        'positive': '#5CB85C',
-        'negative': '#F0AD4E',
-        'neutral': '#95A5A6',
-        'grid': '#E0E0E0',
-        'text': '#333333'
+        'start_end': '#1f77b4',
+        'positive': '#2ca02c',
+        'negative': '#ff7f0e',
     }
     
     def __init__(self, auto_configure_font: bool = True):
@@ -143,10 +140,10 @@ class ProfitAnalyzer:
         }
         
         items_to_analyze = [
-            ('cost_ratio', '成本率'),
-            ('sales_expense_ratio', '销售费用率'),
-            ('admin_expense_ratio', '管理费用率'),
-            ('finance_expense_ratio', '财务费用率')
+            ('cost_ratio', '成本率变化'),
+            ('sales_expense_ratio', '销售费用率变化'),
+            ('admin_expense_ratio', '管理费用率变化'),
+            ('finance_expense_ratio', '财务费用率变化')
         ]
         
         for ratio_key, display_name in items_to_analyze:
@@ -173,24 +170,18 @@ class ProfitAnalyzer:
         self.analysis_results = change_analysis
         return change_analysis
     
-    def get_waterfall_data(self) -> Tuple[List[str], List[float], List[str]]:
+    def get_waterfall_data(self) -> Dict:
         """
         准备瀑布图数据
         
         返回:
-            labels: 每个柱子的标签列表
-            values: 每个柱子的值（起点值为正数，增长为正，减少为负）
-            colors: 每个柱子的颜色列表
+            包含瀑布图所需所有数据的字典
         """
         if not self.analysis_results:
             self.analyze()
         
         year1_net_margin = self.analysis_results['year1_ratios']['net_margin']
         year2_net_margin = self.analysis_results['year2_ratios']['net_margin']
-        
-        labels = ['去年净利率']
-        values = [year1_net_margin]
-        colors = [self.COLORS['start_end']]
         
         impact_items = [
             ('成本率变化', 'cost_ratio'),
@@ -199,42 +190,299 @@ class ProfitAnalyzer:
             ('财务费用率变化', 'finance_expense_ratio')
         ]
         
+        labels = ['去年净利率']
+        heights = [year1_net_margin]
+        colors = [self.COLORS['start_end']]
+        
+        cumulative = year1_net_margin
+        cumulative_values = [cumulative]
+        
         for display_name, ratio_key in impact_items:
             impact = self.analysis_results['impact_on_net_margin'][ratio_key]
+            
             labels.append(display_name)
-            values.append(impact)
+            heights.append(impact)
             
             if impact > 1e-10:
                 colors.append(self.COLORS['positive'])
             elif impact < -1e-10:
                 colors.append(self.COLORS['negative'])
             else:
-                colors.append(self.COLORS['neutral'])
+                colors.append(self.COLORS['start_end'])
+            
+            cumulative += impact
+            cumulative_values.append(cumulative)
         
         labels.append('今年净利率')
-        values.append(year2_net_margin)
+        heights.append(year2_net_margin)
         colors.append(self.COLORS['start_end'])
+        cumulative_values.append(year2_net_margin)
         
-        return labels, values, colors
+        return {
+            'labels': labels,
+            'heights': heights,
+            'colors': colors,
+            'cumulative_values': cumulative_values,
+            'start_value': year1_net_margin,
+            'end_value': year2_net_margin
+        }
     
-    def _get_y_axis_limits(self, values: List[float]) -> Tuple[float, float]:
+    def _setup_plot_style(self, figsize: Tuple[int, int] = (12, 7)) -> Tuple:
+        """
+        设置图表样式
+        
+        参数:
+            figsize: 图表尺寸
+            
+        返回:
+            (fig, ax) matplotlib Figure和Axes对象
+        """
+        self._configure_font()
+        
+        fig, ax = plt.subplots(figsize=figsize, dpi=120)
+        
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['left'].set_color('#888888')
+        ax.spines['bottom'].set_color('#888888')
+        
+        ax.grid(axis='y', linestyle='-', alpha=0.3, color='#DDDDDD', zorder=0)
+        ax.set_axisbelow(True)
+        
+        return fig, ax
+    
+    def _plot_waterfall_bars(self, ax, waterfall_data: Dict, bar_width: float = 0.6):
+        """
+        绘制瀑布图柱子
+        
+        真正的瀑布图逻辑：
+        1. 第一个柱子：从bottom=0开始，height=起点值
+        2. 中间变化项：从bottom=上一个累计值开始，height=变化值
+        3. 最后一个柱子：从bottom=0开始，height=终点值
+        
+        参数:
+            ax: matplotlib Axes对象
+            waterfall_data: 瀑布图数据
+            bar_width: 柱子宽度
+        """
+        labels = waterfall_data['labels']
+        heights = waterfall_data['heights']
+        colors = waterfall_data['colors']
+        cumulative_values = waterfall_data['cumulative_values']
+        
+        n = len(labels)
+        x_positions = range(n)
+        
+        bottom_values = []
+        bar_bottoms = []
+        
+        for i in range(n):
+            if i == 0:
+                bottom = 0
+                bottom_values.append(0)
+                bar_bottoms.append(bottom)
+            elif i == n - 1:
+                bottom = 0
+                bottom_values.append(0)
+                bar_bottoms.append(bottom)
+            else:
+                bottom = cumulative_values[i - 1]
+                bottom_values.append(bottom)
+                bar_bottoms.append(bottom)
+        
+        bars = ax.bar(
+            x_positions,
+            heights,
+            bottom=bar_bottoms,
+            width=bar_width,
+            color=colors,
+            edgecolor='white',
+            linewidth=1.2,
+            zorder=3
+        )
+        
+        return bars, bottom_values
+    
+    def _plot_connector_lines(self, ax, waterfall_data: Dict, bottom_values: List, bar_width: float = 0.6):
+        """
+        绘制柱子之间的连接线
+        
+        参数:
+            ax: matplotlib Axes对象
+            waterfall_data: 瀑布图数据
+            bottom_values: 每个柱子的bottom值
+            bar_width: 柱子宽度
+        """
+        labels = waterfall_data['labels']
+        heights = waterfall_data['heights']
+        cumulative_values = waterfall_data['cumulative_values']
+        
+        n = len(labels)
+        
+        for i in range(n - 2):
+            current_end = cumulative_values[i]
+            
+            next_bottom = cumulative_values[i]
+            
+            current_x = i + bar_width / 2
+            next_x = i + 1 - bar_width / 2
+            
+            ax.plot(
+                [current_x, next_x],
+                [current_end, next_bottom],
+                color='#666666',
+                linewidth=1.2,
+                linestyle='--',
+                zorder=2
+            )
+        
+        last_middle_idx = n - 2
+        middle_end = cumulative_values[last_middle_idx]
+        
+        last_idx = n - 1
+        current_x = last_middle_idx + bar_width / 2
+        next_x = last_idx - bar_width / 2
+        
+        ax.plot(
+            [current_x, next_x],
+            [middle_end, 0],
+            color='#666666',
+            linewidth=1.2,
+            linestyle='--',
+            zorder=2
+        )
+    
+    def _add_bar_labels(self, ax, waterfall_data: Dict, bottom_values: List, bar_width: float = 0.6):
+        """
+        在柱子顶部添加标签
+        
+        真正的瀑布图标签：
+        1. 第一个柱子顶部：显示累计值（起点值）
+        2. 中间变化项顶部：显示累计值
+        3. 最后一个柱子顶部：显示终点值
+        
+        参数:
+            ax: matplotlib Axes对象
+            waterfall_data: 瀑布图数据
+            bottom_values: 每个柱子的bottom值
+            bar_width: 柱子宽度
+        """
+        labels = waterfall_data['labels']
+        heights = waterfall_data['heights']
+        cumulative_values = waterfall_data['cumulative_values']
+        
+        n = len(labels)
+        
+        for i in range(n):
+            height = heights[i]
+            bottom = bottom_values[i]
+            cumulative = cumulative_values[i]
+            
+            if i == 0 or i == n - 1:
+                if height >= 0:
+                    y_pos = bottom + height + 0.003
+                    va = 'bottom'
+                else:
+                    y_pos = bottom + height - 0.003
+                    va = 'top'
+                
+                label_text = format_percentage(height, include_sign=False)
+            
+            else:
+                if abs(height) < 1e-10:
+                    y_pos = bottom
+                    va = 'center'
+                elif height > 0:
+                    y_pos = bottom + height + 0.003
+                    va = 'bottom'
+                else:
+                    y_pos = bottom + height - 0.003
+                    va = 'top'
+                
+                label_text = format_percentage(cumulative, include_sign=False)
+            
+            ax.text(
+                i, y_pos,
+                label_text,
+                ha='center',
+                va=va,
+                fontsize=10,
+                fontweight='medium',
+                color='#333333',
+                zorder=4
+            )
+    
+    def _setup_axes(self, ax, waterfall_data: Dict, ymin: float, ymax: float):
+        """
+        设置坐标轴
+        
+        参数:
+            ax: matplotlib Axes对象
+            waterfall_data: 瀑布图数据
+            ymin: Y轴最小值
+            ymax: Y轴最大值
+        """
+        labels = waterfall_data['labels']
+        
+        ax.axhline(y=0, color='#888888', linewidth=1.5, zorder=1)
+        
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=45, ha='right', fontsize=10, color='#333333')
+        
+        ax.set_ylabel('占收入百分比', fontsize=11, color='#333333', labelpad=12)
+        ax.set_title('净利率驱动因素分析', fontsize=13, fontweight='bold', color='#333333', pad=20)
+        
+        ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+        
+        ax.set_ylim(ymin, ymax)
+    
+    def _add_legend(self, ax):
+        """
+        添加图例
+        
+        参数:
+            ax: matplotlib Axes对象
+        """
+        legend_elements = [
+            mpatches.Patch(
+                facecolor=self.COLORS['start_end'],
+                edgecolor='white',
+                label='净利率（起点/终点）'
+            ),
+            mpatches.Patch(
+                facecolor=self.COLORS['positive'],
+                edgecolor='white',
+                label='正向影响'
+            ),
+            mpatches.Patch(
+                facecolor=self.COLORS['negative'],
+                edgecolor='white',
+                label='负向影响'
+            )
+        ]
+        
+        ax.legend(
+            handles=legend_elements,
+            loc='upper left',
+            fontsize=9,
+            framealpha=0.9,
+            edgecolor='white'
+        )
+    
+    def _calculate_y_limits(self, waterfall_data: Dict) -> Tuple[float, float]:
         """
         计算合适的Y轴范围
         
         参数:
-            values: 瀑布图数据值
+            waterfall_data: 瀑布图数据
             
         返回:
             (ymin, ymax) Y轴范围
         """
-        cumulative = values[0]
-        all_cumulative = [cumulative]
+        cumulative_values = waterfall_data['cumulative_values']
+        heights = waterfall_data['heights']
         
-        for val in values[1:-1]:
-            cumulative += val
-            all_cumulative.append(cumulative)
-        
-        all_values = values + all_cumulative
+        all_values = cumulative_values + heights
         all_values = [v for v in all_values if v is not None]
         
         if not all_values:
@@ -256,9 +504,16 @@ class ProfitAnalyzer:
     
     def generate_waterfall_chart(self, output_path: str = None, show: bool = True,
                                  figsize: Tuple[int, int] = (12, 7),
-                                 bar_width: float = 0.65):
+                                 bar_width: float = 0.6):
         """
         生成瀑布图
+        
+        真正的瀑布图逻辑：
+        1. 第一个柱子：从bottom=0开始，显示去年净利率
+        2. 中间变化项：从累计值开始，显示变化值（向上/向下）
+        3. 每个柱子顶部显示累计值
+        4. 中间用虚线连接
+        5. 最后一个柱子：从bottom=0开始，显示今年净利率
         
         参数:
             output_path: 图表保存路径（可选）
@@ -266,107 +521,32 @@ class ProfitAnalyzer:
             figsize: 图表尺寸 (宽, 高)
             bar_width: 柱子宽度
         """
-        self._configure_font()
+        waterfall_data = self.get_waterfall_data()
         
-        labels, values, colors = self.get_waterfall_data()
+        ymin, ymax = self._calculate_y_limits(waterfall_data)
         
-        fig, ax = plt.subplots(figsize=figsize, dpi=120)
+        fig, ax = self._setup_plot_style(figsize)
         
-        cumulative = values[0]
-        bar_positions = range(len(labels))
+        bars, bottom_values = self._plot_waterfall_bars(ax, waterfall_data, bar_width)
         
-        ymin, ymax = self._get_y_axis_limits(values)
-        ax.set_ylim(ymin, ymax)
+        self._plot_connector_lines(ax, waterfall_data, bottom_values, bar_width)
         
-        for i, (label, value, color) in enumerate(zip(labels, values, colors)):
-            if i == 0:
-                bottom = 0
-                height = value
-                cumulative = value
-            elif i == len(labels) - 1:
-                bottom = 0
-                height = value
-            else:
-                bottom = cumulative
-                height = value
-                cumulative += value
-            
-            bar = ax.bar(i, height, bottom=bottom, width=bar_width, 
-                        color=color, edgecolor='white', linewidth=1.2, 
-                        zorder=3, alpha=0.9)
-            
-            abs_height = abs(height)
-            if abs_height < 1e-10:
-                text_label = "0.00%"
-                y_offset = bottom
-                va = 'center'
-            elif height > 0:
-                text_label = format_percentage(height, include_sign=True)
-                y_offset = bottom + height + 0.005
-                va = 'bottom'
-            else:
-                text_label = format_percentage(height, include_sign=True)
-                y_offset = bottom - 0.005
-                va = 'top'
-            
-            if i == 0 or i == len(labels) - 1:
-                text_label = format_percentage(height, include_sign=False)
-                if height > 0:
-                    y_offset = bottom + height / 2
-                else:
-                    y_offset = bottom + height / 2
-                va = 'center'
-            
-            ax.text(i, y_offset, text_label,
-                   ha='center', va=va, fontsize=10, 
-                   color=self.COLORS['text'],
-                   fontweight='medium')
-            
-            if 0 < i < len(labels) - 1:
-                ax.plot([i - 1 + bar_width/2, i - bar_width/2], 
-                       [bottom, bottom], 
-                       color=self.COLORS['grid'], linewidth=1.5, 
-                       zorder=2, linestyle='--')
+        self._add_bar_labels(ax, waterfall_data, bottom_values, bar_width)
         
-        ax.axhline(y=0, color='#999999', linewidth=1.2, zorder=1)
+        self._setup_axes(ax, waterfall_data, ymin, ymax)
         
-        ax.set_xticks(bar_positions)
-        ax.set_xticklabels(labels, rotation=0, fontsize=10, color=self.COLORS['text'])
+        self._add_legend(ax)
         
-        ax.set_ylabel('占收入百分比', fontsize=11, color=self.COLORS['text'], labelpad=12)
-        ax.set_title('利润结构变化分析 - 净利率驱动因素', 
-                    fontsize=13, fontweight='bold', 
-                    color=self.COLORS['text'], pad=20)
-        
-        ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
-        
-        ax.grid(axis='y', linestyle='-', alpha=0.3, color=self.COLORS['grid'], zorder=0)
-        ax.set_axisbelow(True)
-        
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.spines['left'].set_color(self.COLORS['grid'])
-        ax.spines['bottom'].set_color(self.COLORS['grid'])
-        
-        legend_elements = [
-            mpatches.Patch(facecolor=self.COLORS['start_end'], edgecolor='white', 
-                          label='净利率（起点/终点）'),
-            mpatches.Patch(facecolor=self.COLORS['positive'], edgecolor='white', 
-                          label='正向影响（提升净利率）'),
-            mpatches.Patch(facecolor=self.COLORS['negative'], edgecolor='white', 
-                          label='负向影响（降低净利率）'),
-            mpatches.Patch(facecolor=self.COLORS['neutral'], edgecolor='white', 
-                          label='无影响')
-        ]
-        
-        ax.legend(handles=legend_elements, loc='upper left', 
-                 fontsize=9, framealpha=0.9, edgecolor='white')
-        
-        plt.subplots_adjust(bottom=0.15, left=0.1, right=0.95, top=0.88)
+        plt.subplots_adjust(bottom=0.22, left=0.1, right=0.95, top=0.88)
         
         if output_path:
-            plt.savefig(output_path, dpi=150, bbox_inches='tight', 
-                       facecolor='white', edgecolor='none')
+            plt.savefig(
+                output_path,
+                dpi=150,
+                bbox_inches='tight',
+                facecolor='white',
+                edgecolor='none'
+            )
             print(f"图表已保存至: {output_path}")
         
         if show:
@@ -469,11 +649,9 @@ class ProfitAnalyzer:
             for i, (name, impact) in enumerate(impacts[:3], 1):
                 if impact > 0:
                     direction = "提升"
-                    emoji = "↑"
                 else:
                     direction = "降低"
-                    emoji = "↓"
-                report_lines.append(f"  {i}. {emoji} {name}: 对净利率{direction} {abs(impact) * 100:.2f} 个百分点")
+                report_lines.append(f"  {i}. {name}: 对净利率{direction} {abs(impact) * 100:.2f} 个百分点")
         else:
             report_lines.append("  无显著变化因素")
         
@@ -481,53 +659,3 @@ class ProfitAnalyzer:
         report_lines.append("=" * 65)
         
         return "\n".join(report_lines)
-    
-    def get_analysis_dataframe(self):
-        """
-        将分析结果转换为pandas DataFrame（如果安装了pandas）
-        
-        返回:
-            pandas DataFrame 或 None
-        """
-        try:
-            import pandas as pd
-            
-            if not self.analysis_results:
-                self.analyze()
-            
-            year1 = self.analysis_results['year1_ratios']
-            year2 = self.analysis_results['year2_ratios']
-            changes = self.analysis_results['changes']
-            impacts = self.analysis_results['impact_on_net_margin']
-            
-            data = {
-                '项目': ['净利率', '成本率', '销售费用率', '管理费用率', '财务费用率'],
-                '去年': [
-                    year1['net_margin'],
-                    year1['cost_ratio'],
-                    year1['sales_expense_ratio'],
-                    year1['admin_expense_ratio'],
-                    year1['finance_expense_ratio']
-                ],
-                '今年': [
-                    year2['net_margin'],
-                    year2['cost_ratio'],
-                    year2['sales_expense_ratio'],
-                    year2['admin_expense_ratio'],
-                    year2['finance_expense_ratio']
-                ],
-                '变化': [
-                    changes['净利率'],
-                    changes['成本率'],
-                    changes['销售费用率'],
-                    changes['管理费用率'],
-                    changes['财务费用率']
-                ]
-            }
-            
-            df = pd.DataFrame(data)
-            return df
-            
-        except ImportError:
-            warnings.warn("pandas未安装，无法返回DataFrame格式")
-            return None
