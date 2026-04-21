@@ -352,26 +352,31 @@ class ProfitAnalyzer:
             zorder=2
         )
     
-    def _add_bar_labels(self, ax, waterfall_data: Dict, bottom_values: List, bar_width: float = 0.6):
+    def _add_bar_labels(self, ax, waterfall_data: Dict, bottom_values: List, bar_width: float = 0.6,
+                        ymin: float = 0, ymax: float = 0):
         """
-        在柱子顶部添加标签
+        在柱子上添加标签
         
-        真正的瀑布图标签：
-        1. 第一个柱子顶部：显示累计值（起点值）
-        2. 中间变化项顶部：显示累计值
-        3. 最后一个柱子顶部：显示终点值
+        标签逻辑：
+        1. 第一个和最后一个柱子：显示绝对值（如 20.00%）
+        2. 中间变化项：
+           - 主标签：显示影响值（如 +3.00%、-2.00%），让用户一眼看到谁拉高了谁拉低了
+           - 累计值：用小字放在柱子底部或旁边（可选）
         
         参数:
             ax: matplotlib Axes对象
             waterfall_data: 瀑布图数据
             bottom_values: 每个柱子的bottom值
             bar_width: 柱子宽度
+            ymin: Y轴最小值（用于计算标签位置避免溢出）
+            ymax: Y轴最大值（用于计算标签位置避免溢出）
         """
         labels = waterfall_data['labels']
         heights = waterfall_data['heights']
         cumulative_values = waterfall_data['cumulative_values']
         
         n = len(labels)
+        y_range = ymax - ymin
         
         for i in range(n):
             height = heights[i]
@@ -380,37 +385,92 @@ class ProfitAnalyzer:
             
             if i == 0 or i == n - 1:
                 if height >= 0:
-                    y_pos = bottom + height + 0.003
+                    y_pos = bottom + height + y_range * 0.02
                     va = 'bottom'
                 else:
-                    y_pos = bottom + height - 0.003
+                    y_pos = bottom + height - y_range * 0.02
                     va = 'top'
                 
+                if y_pos > ymax:
+                    y_pos = ymax - y_range * 0.02
+                    va = 'top'
+                if y_pos < ymin:
+                    y_pos = ymin + y_range * 0.02
+                    va = 'bottom'
+                
                 label_text = format_percentage(height, include_sign=False)
+                
+                ax.text(
+                    i, y_pos,
+                    label_text,
+                    ha='center',
+                    va=va,
+                    fontsize=11,
+                    fontweight='bold',
+                    color='#1f77b4',
+                    zorder=4
+                )
             
             else:
                 if abs(height) < 1e-10:
-                    y_pos = bottom
-                    va = 'center'
+                    main_label = "0.00%"
+                    y_pos_main = bottom
+                    va_main = 'center'
                 elif height > 0:
-                    y_pos = bottom + height + 0.003
-                    va = 'bottom'
+                    main_label = format_percentage(height, include_sign=True)
+                    y_pos_main = bottom + height + y_range * 0.02
+                    va_main = 'bottom'
                 else:
-                    y_pos = bottom + height - 0.003
-                    va = 'top'
+                    main_label = format_percentage(height, include_sign=True)
+                    y_pos_main = bottom + height - y_range * 0.02
+                    va_main = 'top'
                 
-                label_text = format_percentage(cumulative, include_sign=False)
-            
-            ax.text(
-                i, y_pos,
-                label_text,
-                ha='center',
-                va=va,
-                fontsize=10,
-                fontweight='medium',
-                color='#333333',
-                zorder=4
-            )
+                if y_pos_main > ymax - y_range * 0.05:
+                    y_pos_main = bottom - y_range * 0.02
+                    va_main = 'top'
+                if y_pos_main < ymin + y_range * 0.05:
+                    y_pos_main = bottom + height + y_range * 0.02
+                    va_main = 'bottom'
+                
+                text_color = '#2ca02c' if height > 0 else '#ff7f0e' if height < 0 else '#666666'
+                
+                ax.text(
+                    i, y_pos_main,
+                    main_label,
+                    ha='center',
+                    va=va_main,
+                    fontsize=11,
+                    fontweight='bold',
+                    color=text_color,
+                    zorder=4
+                )
+                
+                if abs(height) > 1e-10:
+                    cumulative_label = f"({format_percentage(cumulative, include_sign=False)})"
+                    
+                    if height > 0:
+                        y_pos_cum = bottom - y_range * 0.02
+                        va_cum = 'top'
+                    else:
+                        y_pos_cum = bottom + y_range * 0.02
+                        va_cum = 'bottom'
+                    
+                    if y_pos_cum < ymin + y_range * 0.05:
+                        y_pos_cum = bottom + height + y_range * 0.02
+                        va_cum = 'bottom'
+                    if y_pos_cum > ymax - y_range * 0.05:
+                        y_pos_cum = bottom - y_range * 0.02
+                        va_cum = 'top'
+                    
+                    ax.text(
+                        i, y_pos_cum,
+                        cumulative_label,
+                        ha='center',
+                        va=va_cum,
+                        fontsize=8,
+                        color='#888888',
+                        zorder=4
+                    )
     
     def _setup_axes(self, ax, waterfall_data: Dict, ymin: float, ymax: float):
         """
@@ -452,12 +512,12 @@ class ProfitAnalyzer:
             mpatches.Patch(
                 facecolor=self.COLORS['positive'],
                 edgecolor='white',
-                label='正向影响'
+                label='正向影响净利率'
             ),
             mpatches.Patch(
                 facecolor=self.COLORS['negative'],
                 edgecolor='white',
-                label='负向影响'
+                label='负向影响净利率'
             )
         ]
         
@@ -531,7 +591,7 @@ class ProfitAnalyzer:
         
         self._plot_connector_lines(ax, waterfall_data, bottom_values, bar_width)
         
-        self._add_bar_labels(ax, waterfall_data, bottom_values, bar_width)
+        self._add_bar_labels(ax, waterfall_data, bottom_values, bar_width, ymin, ymax)
         
         self._setup_axes(ax, waterfall_data, ymin, ymax)
         

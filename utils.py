@@ -14,29 +14,70 @@ def configure_chinese_font() -> bool:
     """
     配置matplotlib中文字体支持
     
-    只检查 Noto Sans CJK SC 字体，如果找不到就报错退出。
+    字体查找顺序：
+    1. Noto 系列字体（Noto Sans CJK SC, Noto Sans SC 等）
+    2. macOS 系统字体（PingFang SC, Heiti SC, STHeiti 等）
+    3. Windows 系统字体（微软雅黑, 黑体 等）
+    4. Linux 系统字体（文泉驿 等）
+    
+    全部找不到才报错退出。
     
     返回:
         True: 配置成功
-        False: 配置失败（但不会抛出异常）
+        False: 配置失败（但不会抛出异常，最后会退出程序）
     
     异常:
-        SystemExit: 如果找不到字体，会直接退出程序
+        SystemExit: 如果所有字体都找不到，会直接退出程序
     """
     import matplotlib.pyplot as plt
     from matplotlib import rcParams
     from matplotlib.font_manager import findfont, FontProperties
     
-    noto_fonts = [
+    system_name = platform.system()
+    
+    font_candidates = []
+    
+    font_candidates.extend([
         'Noto Sans CJK SC',
         'Noto Sans SC',
         'Noto Sans CJK TC',
         'Noto Sans TC',
-    ]
+    ])
+    
+    if system_name == 'Darwin':
+        font_candidates.extend([
+            'PingFang SC',
+            'PingFang TC',
+            'Heiti SC',
+            'Heiti TC',
+            'STHeiti',
+            'STSong',
+            'Arial Unicode MS',
+        ])
+    elif system_name == 'Windows':
+        font_candidates.extend([
+            'Microsoft YaHei',
+            'SimHei',
+            'KaiTi',
+            'FangSong',
+            'SimSun',
+        ])
+    elif system_name == 'Linux':
+        font_candidates.extend([
+            'WenQuanYi Micro Hei',
+            'WenQuanYi Zen Hei',
+            'AR PL UKai CN',
+            'AR PL UMing CN',
+        ])
     
     selected_font = None
+    tried_fonts = []
     
-    for font_name in noto_fonts:
+    for font_name in font_candidates:
+        if font_name in tried_fonts:
+            continue
+        tried_fonts.append(font_name)
+        
         try:
             font_path = findfont(FontProperties(family=[font_name]))
             if 'DejaVu' not in font_path:
@@ -56,20 +97,21 @@ def configure_chinese_font() -> bool:
         print("\n" + "=" * 60)
         print("错误：未找到中文字体！")
         print("=" * 60)
-        print("\n请安装 Noto Sans CJK SC 字体：")
+        print("\n请安装以下字体之一：")
         print("")
-        print("macOS:")
-        print("  brew install --cask font-noto-sans-cjk-sc")
-        print("  或从 Google Fonts 下载安装 Noto Sans SC")
+        print("【推荐】Noto Sans CJK SC（跨平台通用）:")
+        print("  macOS: brew install --cask font-noto-sans-cjk-sc")
+        print("  Ubuntu: sudo apt install fonts-noto-cjk")
+        print("  CentOS: sudo yum install google-noto-sans-cjk-fonts")
         print("")
-        print("Ubuntu/Debian:")
-        print("  sudo apt install fonts-noto-cjk")
+        print("【macOS 备选】系统自带字体：")
+        print("  PingFang SC、Heiti SC、STHeiti 等（通常已预装）")
         print("")
-        print("CentOS/RHEL:")
-        print("  sudo yum install google-noto-sans-cjk-fonts")
+        print("【Windows 备选】系统自带字体：")
+        print("  微软雅黑(Microsoft YaHei)、黑体(SimHei) 等（通常已预装）")
         print("")
-        print("Windows:")
-        print("  从 Google Fonts 下载 Noto Sans SC 并安装")
+        print("【Linux 备选】：")
+        print("  文泉驿微米黑(WenQuanYi Micro Hei)")
         print("=" * 60 + "\n")
         sys.exit(1)
 
