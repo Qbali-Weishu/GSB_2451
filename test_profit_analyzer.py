@@ -7,11 +7,13 @@
 import unittest
 import sys
 import os
+import warnings
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profit_analyzer import ProfitAnalyzer
 from generate_data import generate_scenario_data
+from utils import validate_profit_data, check_negative_net_margin
 
 
 class TestProfitAnalyzerBasics(unittest.TestCase):
@@ -58,7 +60,7 @@ class TestProfitAnalyzerBasics(unittest.TestCase):
         self.assertIn('缺少必要字段', str(context.exception))
     
     def test_load_data_zero_revenue(self):
-        """测试收入为0时计算百分比抛出异常"""
+        """测试收入为0时验证失败"""
         zero_revenue_data = {
             'revenue': 0.0,
             'cost': 60.0,
@@ -68,12 +70,42 @@ class TestProfitAnalyzerBasics(unittest.TestCase):
             'net_profit': -80.0
         }
         
-        self.analyzer.load_data(zero_revenue_data, self.simple_data_year2)
-        
         with self.assertRaises(ValueError) as context:
-            self.analyzer.analyze()
+            self.analyzer.load_data(zero_revenue_data, self.simple_data_year2)
         
         self.assertIn('收入必须大于0', str(context.exception))
+    
+    def test_load_data_negative_revenue(self):
+        """测试收入为负数时验证失败"""
+        negative_revenue_data = {
+            'revenue': -100.0,
+            'cost': 60.0,
+            'sales_expense': 10.0,
+            'admin_expense': 5.0,
+            'finance_expense': 5.0,
+            'net_profit': -180.0
+        }
+        
+        with self.assertRaises(ValueError) as context:
+            self.analyzer.load_data(negative_revenue_data, self.simple_data_year2)
+        
+        self.assertIn('收入必须大于0', str(context.exception))
+    
+    def test_load_data_negative_cost(self):
+        """测试成本为负数时验证失败"""
+        negative_cost_data = {
+            'revenue': 100.0,
+            'cost': -10.0,
+            'sales_expense': 10.0,
+            'admin_expense': 5.0,
+            'finance_expense': 5.0,
+            'net_profit': 90.0
+        }
+        
+        with self.assertRaises(ValueError) as context:
+            self.analyzer.load_data(negative_cost_data, self.simple_data_year2)
+        
+        self.assertIn('成本不能为负数', str(context.exception))
 
 
 class TestProfitAnalyzerCalculations(unittest.TestCase):
@@ -183,6 +215,148 @@ class TestProfitAnalyzerCalculations(unittest.TestCase):
         self.assertTrue(results['total_impact_verified'])
 
 
+class TestNegativeNetMarginScenario(unittest.TestCase):
+    """测试负净利率场景"""
+    
+    def test_year1_negative_margin(self):
+        """测试去年负净利率场景"""
+        year1_data = {
+            'revenue': 1000.0,
+            'cost': 700.0,
+            'sales_expense': 200.0,
+            'admin_expense': 100.0,
+            'finance_expense': 50.0,
+            'net_profit': -50.0
+        }
+        
+        year2_data = {
+            'revenue': 1000.0,
+            'cost': 600.0,
+            'sales_expense': 150.0,
+            'admin_expense': 80.0,
+            'finance_expense': 50.0,
+            'net_profit': 120.0
+        }
+        
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            
+            analyzer = ProfitAnalyzer()
+            analyzer.load_data(year1_data, year2_data)
+            results = analyzer.analyze()
+            
+            warning_messages = [str(warning.message) for warning in w]
+            
+            self.assertTrue(any('去年净利率为负数' in msg for msg in warning_messages))
+            self.assertTrue(any('-5.00%' in msg for msg in warning_messages))
+        
+        self.assertAlmostEqual(results['year1_ratios']['net_margin'], -0.05, places=4)
+        self.assertAlmostEqual(results['year2_ratios']['net_margin'], 0.12, places=4)
+        self.assertAlmostEqual(results['changes']['net_margin'], 0.17, places=4)
+    
+    def test_year2_negative_margin(self):
+        """测试今年负净利率场景（由盈转亏）"""
+        year1_data = {
+            'revenue': 1000.0,
+            'cost': 600.0,
+            'sales_expense': 100.0,
+            'admin_expense': 50.0,
+            'finance_expense': 50.0,
+            'net_profit': 200.0
+        }
+        
+        year2_data = {
+            'revenue': 1000.0,
+            'cost': 750.0,
+            'sales_expense': 200.0,
+            'admin_expense': 100.0,
+            'finance_expense': 50.0,
+            'net_profit': -100.0
+        }
+        
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            
+            analyzer = ProfitAnalyzer()
+            analyzer.load_data(year1_data, year2_data)
+            results = analyzer.analyze()
+            
+            warning_messages = [str(warning.message) for warning in w]
+            
+            self.assertTrue(any('今年净利率为负数' in msg for msg in warning_messages))
+            self.assertTrue(any('-10.00%' in msg for msg in warning_messages))
+        
+        self.assertAlmostEqual(results['year1_ratios']['net_margin'], 0.20, places=4)
+        self.assertAlmostEqual(results['year2_ratios']['net_margin'], -0.10, places=4)
+        self.assertAlmostEqual(results['changes']['net_margin'], -0.30, places=4)
+    
+    def test_both_years_negative_margin(self):
+        """测试两年都是负净利率场景（持续亏损）"""
+        year1_data = {
+            'revenue': 1000.0,
+            'cost': 800.0,
+            'sales_expense': 150.0,
+            'admin_expense': 100.0,
+            'finance_expense': 50.0,
+            'net_profit': -100.0
+        }
+        
+        year2_data = {
+            'revenue': 1000.0,
+            'cost': 750.0,
+            'sales_expense': 120.0,
+            'admin_expense': 80.0,
+            'finance_expense': 50.0,
+            'net_profit': 0.0
+        }
+        
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            
+            analyzer = ProfitAnalyzer()
+            analyzer.load_data(year1_data, year2_data)
+            results = analyzer.analyze()
+            
+            warning_messages = [str(warning.message) for warning in w]
+            
+            self.assertTrue(any('去年净利率为负数' in msg for msg in warning_messages))
+            self.assertTrue(any('-10.00%' in msg for msg in warning_messages))
+        
+        self.assertAlmostEqual(results['year1_ratios']['net_margin'], -0.10, places=4)
+        self.assertAlmostEqual(results['year2_ratios']['net_margin'], 0.00, places=4)
+        self.assertAlmostEqual(results['changes']['net_margin'], 0.10, places=4)
+    
+    def test_turnaround_from_loss_to_profit(self):
+        """测试扭亏为盈场景"""
+        year1_data = {
+            'revenue': 1000.0,
+            'cost': 700.0,
+            'sales_expense': 200.0,
+            'admin_expense': 150.0,
+            'finance_expense': 50.0,
+            'net_profit': -100.0
+        }
+        
+        year2_data = {
+            'revenue': 1200.0,
+            'cost': 720.0,
+            'sales_expense': 180.0,
+            'admin_expense': 120.0,
+            'finance_expense': 60.0,
+            'net_profit': 120.0
+        }
+        
+        analyzer = ProfitAnalyzer()
+        analyzer.load_data(year1_data, year2_data)
+        results = analyzer.analyze()
+        
+        self.assertAlmostEqual(results['year1_ratios']['net_margin'], -0.10, places=4)
+        self.assertAlmostEqual(results['year2_ratios']['net_margin'], 0.10, places=4)
+        
+        report = analyzer.generate_summary_report()
+        self.assertIn('扭亏为盈', report)
+
+
 class TestProfitAnalyzerScenario(unittest.TestCase):
     """测试完整场景"""
     
@@ -271,10 +445,10 @@ class TestProfitAnalyzerWaterfall(unittest.TestCase):
             self.assertEqual(labels[i], label)
             self.assertAlmostEqual(values[i], expected_value, places=4)
         
-        self.assertEqual(colors[0], '#1f77b4')
-        self.assertEqual(colors[-1], '#1f77b4')
-        self.assertEqual(colors[1], '#2ca02c')
-        self.assertEqual(colors[2], '#ff7f0e')
+        self.assertEqual(colors[0], '#4A90D9')
+        self.assertEqual(colors[-1], '#4A90D9')
+        self.assertEqual(colors[1], '#5CB85C')
+        self.assertEqual(colors[2], '#F0AD4E')
 
 
 class TestProfitAnalyzerReport(unittest.TestCase):
@@ -318,6 +492,67 @@ class TestProfitAnalyzerReport(unittest.TestCase):
         self.assertIn('降低', report)
 
 
+class TestUtils(unittest.TestCase):
+    """测试工具模块"""
+    
+    def test_validate_profit_data_valid(self):
+        """测试有效数据验证"""
+        valid_data = {
+            'revenue': 1000.0,
+            'cost': 600.0,
+            'sales_expense': 100.0,
+            'admin_expense': 50.0,
+            'finance_expense': 50.0,
+            'net_profit': 200.0
+        }
+        
+        result = validate_profit_data(valid_data, "测试数据")
+        self.assertIsNone(result)
+    
+    def test_validate_profit_data_zero_revenue(self):
+        """测试收入为0的数据验证"""
+        invalid_data = {
+            'revenue': 0.0,
+            'cost': 600.0,
+            'sales_expense': 100.0,
+            'admin_expense': 50.0,
+            'finance_expense': 50.0,
+            'net_profit': -800.0
+        }
+        
+        result = validate_profit_data(invalid_data, "测试数据")
+        self.assertIsNotNone(result)
+        self.assertIn('收入必须大于0', result)
+    
+    def test_check_negative_net_margin(self):
+        """测试负净利率检查"""
+        year1_data = {
+            'revenue': 1000.0,
+            'cost': 700.0,
+            'sales_expense': 200.0,
+            'admin_expense': 100.0,
+            'finance_expense': 50.0,
+            'net_profit': -50.0
+        }
+        
+        year2_data = {
+            'revenue': 1000.0,
+            'cost': 600.0,
+            'sales_expense': 100.0,
+            'admin_expense': 50.0,
+            'finance_expense': 50.0,
+            'net_profit': 200.0
+        }
+        
+        result = check_negative_net_margin(year1_data, year2_data)
+        
+        self.assertTrue(result['year1_negative'])
+        self.assertFalse(result['year2_negative'])
+        self.assertAlmostEqual(result['year1_margin'], -0.05, places=4)
+        self.assertAlmostEqual(result['year2_margin'], 0.20, places=4)
+        self.assertTrue(len(result['warnings']) > 0)
+
+
 def run_all_tests():
     """运行所有测试"""
     loader = unittest.TestLoader()
@@ -326,9 +561,11 @@ def run_all_tests():
     test_classes = [
         TestProfitAnalyzerBasics,
         TestProfitAnalyzerCalculations,
+        TestNegativeNetMarginScenario,
         TestProfitAnalyzerScenario,
         TestProfitAnalyzerWaterfall,
-        TestProfitAnalyzerReport
+        TestProfitAnalyzerReport,
+        TestUtils
     ]
     
     for test_class in test_classes:
